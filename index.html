@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>拼豆大师-垫底专用</title>
+    <style>
+        :root { --accent: #3498db; --bg: #000; }
+        body { display: flex; flex-direction: row; font-family: sans-serif; background: var(--bg); margin: 0; height: 100vh; color: #eee; overflow: hidden; }
+        @media (max-width: 768px) { 
+            body { flex-direction: column; overflow-y: auto; height: auto; } 
+            #sidebar { width: 100% !important; height: auto !important; position: relative; border-bottom: 1px solid #444; }
+            #canvas-area { padding: 5px; min-height: 400px; }
+        }
+        #sidebar { width: 320px; padding: 15px; background: #1e272e; overflow-y: auto; flex-shrink: 0; z-index: 10; }
+        #canvas-area { flex-grow: 1; display: flex; justify-content: center; align-items: flex-start; background: #000; padding: 20px; }
+        canvas { background: #000; touch-action: none; }
+        .module { background: #2d3436; padding: 12px; border-radius: 8px; margin-bottom: 10px; }
+        button { padding: 10px; background: #57606f; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        #paletteHeader { background: #34495e; padding: 12px; border-radius: 6px; display: flex; justify-content: space-between; cursor: pointer; font-weight: bold; }
+        #palette { max-height: 300px; overflow-y: auto; transition: all 0.3s; margin-top: 5px; }
+        .collapsed { display: none !important; }
+        .color-item { display: flex; align-items: center; padding: 12px; background: rgba(255,255,255,0.05); border-bottom: 1px solid #444; }
+        .swatch { width: 22px; height: 22px; border-radius: 50%; margin-right: 12px; border: 1.5px solid #fff; }
+    </style>
+</head>
+<body>
+<div id="sidebar">
+    <div class="module">
+        <strong>1. 导入图纸</strong>
+        <label for="fileInput" style="display: block; background: var(--accent); color: white; padding: 16px; text-align: center; border-radius: 8px; cursor: pointer; margin-top: 10px; font-weight: bold;">
+            ➕ 添加照片
+        </label>
+        <input type="file" id="fileInput" accept="image/*" style="display: none;">
+    </div>
+    <div class="module">
+        <strong>2. 物理对齐微调</strong>
+        <div style="margin: 8px 0; font-size: 14px;">分辨率: <span id="resVal">45</span></div>
+        <input type="range" id="resSlider" min="10" max="100" value="45" style="width:100%">
+        <div style="display:flex; gap:10px; margin-top:5px;">
+            <button onclick="adjustCell(0.2)" style="flex:1; background:#27ae60;">格子 +</button>
+            <button onclick="adjustCell(-0.2)" style="flex:1; background:#27ae60;">格子 -</button>
+        </div>
+    </div>
+    <div class="module">
+        <div id="paletteHeader" onclick="togglePalette()">
+            <span>3. 颜色清单</span><span id="foldIcon">▼</span>
+        </div>
+        <div id="palette"></div>
+    </div>
+    <button id="lockBtn" style="width:100%; padding:15px; background:#c0392b; color:white; border:none; border-radius:8px; font-weight:bold;">🔒 锁定屏幕 (长按解锁)</button>
+</div>
+<div id="canvas-area"><canvas id="mainCanvas"></canvas></div>
+<script>
+// 这里是完整的色库数据，千万不要删减
+const RAW_DATA = `#FAF5CD, A1, E2, E2\n#FCFED6, A2, E1, B1\n#FCFF92, A3, E5, B2\n#FF0000, F1, K8, R1\n#000000, H7, B09, M1\n#FFFFFF, H2, A1, A2\n#F7EC5C, A5, E7, B3\n#FFE44B, A5, D3, B4\n#FDA951, A6, D5, B5\n#FA8C4F, A7, D8, B4\n#F9E045, A8, E8, B10\n#F99C5F, A9, D6, B11\n#F47E36, A10, D7, B12\n#FEDB99, A11, D1, E11\n#FDA276, A12, K9, A18\n#FEC667, A13, D4, B13\n#F85842, A14, C5, B14\n#FEF65E, A15, E4, B15\n#FEFF97, A16, E3, IC4\n#FDE173, A17, E6, IC9\n#FCBF80, A18, D2, IC14\n#FD7E77, A19, K10, IC15\n#F9D66E, A20, E9, Q6\n#FAE393, A21, E10, R7\n#EDF878, A22, E11, R6\n#E1C9BD, A23, E12, R8\n#F3F6A9, A24, E13, G3\n#FFD785, A25, E14, G4\n#FEC832, A26, E15, G5\n#DFF139, B1, F5, C1\n#64F343, B2, F8, C2\n#9FF685, B3, F4, C7\n#5FDF34, B4, F9, C3\n#39E158, B5, F10, C4\n#64EDA4, B6, G4, C9\n#3FAE7C, B7, G5, C10\n#1D9E54, B8, F11, C5\n#2A5037, B9, F16, C6\n#9AD1BA, B10, G3, C11\n#627032, B11, F14, C12\n#1A6E3D, B12, F12, C13\n#C8E87D, B13, F2, C14\n#ACE84C, B14, F6, C15\n#305335, B15, F15, C16\n#C0ED9C, B16, F3, C17\n#9EB33E, B17, F13, C18\n#E6ED4F, B18, F7, C19\n#26B78E, B19, G6, DH15\n#CAEDCF, B20, G2, DH10\n#176268, B21, G7, DH2\n#0A4241, B22, G8, DH7\n#343B1A, B23, F17, DH12\n#E8FAA6, B24, F1, IC5\n#4E846D, B25, F18, Q13\n#907C35, B26, F19, Q7\n#D0E0AF, B27, F20, R10\n#9EE5BB, B28, F21, R11\n#C6DF5F, B29, F22, R9\n#E3FBB1, B30, F23, G6\n#B2E694, B31, F24, G7\n#92AD60, B32, F25, G12\n#FFFE4, C1, G1, C8\n#ABF8FE, C2, H3, D1\n#9EEDF8, C3, H4, D2\n#44CDFB, C4, H5, D3\n#06ABE3, C5, H7, D7\n#54A7E9, C6, H8, D4\n#3977CC, C7, H13, D8\n#0F52BD, C8, H14, D9\n#3349C3, C9, H16, N5\n#3DBBE3, C10, H9, D25\n#2ADED3, C11, H10, D28\n#1E334E, C12, H23, D26\n#CDE7FE, C13, H1, D30\n#D6FDFC, C14, H2, D29\n#21C5C4, C15, H11, D31\n#1858A2, C16, H18, D32\n#02D1F3, C17, H19, D36\n#213244, C18, H24, DH6\n#188690, C19, H12, DH9\n#1A70A9, C20, H17, DH14\n#BEDDFC, C21, H6, IC3\n#6BB1BB, C22, H25, Q11\n#C8E2F9, C23, H26, R13\n#71ECF9, C24, H27, R14\n#A9E8E0, C25, H28, R12\n#42ADD1, C26, H29, R15\n#D0DEEF, C27, H30, G13\n#BDCEED, C28, H31, G14\n#364A89, C29, H32, G15\n#ACBFEF, D1, J7, D5\n#66DDD3, D2, J8, D6\n#3653AF, D3, H15, D10\n#162C7E, D4, H20, D11\n#B3EC6, D5, J12, D13\n#B37BDC, D6, J11, D14\n#8758A9, D7, J15, D12\n#E3D2FE, D8, J3, D16\n#D6BAF5, D9, J4, D17\n#301A49, D10, J19, D15\n#BCBAE2, D11, J6, D19\n#DC99CE, D12, J10, D20\n#B5038F, D13, J14, D21\n#882893, D14, J16, D22\n#2F1E8E, D15, H22, D18\n#F2E4F0, D16, J1, D23\n#C7D3F9, D17, J5, D24\n#9A64B8, D18, J13, D27\n#D8C2D9, D19, J9, D33\n#9C34AD, D20, J17, D34\n#940595, D21, J18, D35\n#383995, D22, H21, DH1\n#FADBF8, D23, J2, IC8\n#768AE1, D24, J20, Q14\n#4950C2, D25, J21, Q15\n#D6C6EB, D26, J22, R1\n#F6D4CB, E1, K3, E1\n#FCC1DD, E2, K15, A7\n#F6BDE8, E3, K17, A8\n#E5639E, E4, K21, A9\n#F4159F, E5, K19, A10\n#EC4072, E6, K22, A11\n#C63674, E7, K25, A12\n#FDDBE9, E8, K12, A13\n#E575C7, E9, K18, A14\n#D33997, E10, K23, A16\n#F7DAD4, E11, K2, A19\n#F893BF, E12, K16, A20\n#B5026A, E13, K24, A21\n#FAD4BF, E14, K5, E21\n#F5C9CA, E15, K4, A23\n#FBF4EC, E16, K1, IC2\n#F7E3EC, E17, K11, IC7\n#FBCBDB, E18, K13, IC13\n#F6BBD1, E19, K14, IC12\n#D7C6CE, E20, K26, Q1\n#C09DA4, E21, K27, Q2\n#B58B9F, E22, K28, Q4\n#937D8A, E23, K29, Q3\n#DEBEE5, E24, K30, G8\n#FF9280, F1, K8, A1\n#F73D48, F2, C2, A2\n#EF4D3E, F3, C3, A3\n#F92B40, F4, C6, A4\n#E30328, F5, C7, A5\n#913635, F6, Z21, E9\n#911932, F7, C10, A6\n#BB0126, F8, C9, A17\n#ED677A, F9, K20, A15\n#874628, F10, Z20, E15\n#6F321D, F11, Z23, E16\n#F8516D, F12, C1, A22\n#F45C45, F13, C4, A24\n#FCADB2, F14, K7, A25\n#D50527, F15, C8, DH8\n#F8C0A9, F16, K6, IC10\n#E89B7D, F17, K31, Q9\n#D07E4A, F18, K32, Q10\n#BE454A, F19, K33, Q5\n#C69495, F20, K34, R4\n#F2BBC6, F21, K35, R3\n#F7C3D0, F22, K36, R2\n#E9806D, F23, K37, R5\n#E09DAF, F24, K38, G9\n#E84854, F25, K39, G10\n#FFE4D3, G1, Z2, E3\n#FCC6AC, G2, Z5, E4\n#F1C4A5, G3, Z6, E5\n#DCB387, G4, Z8, E6\n#E7B34E, G5, Z10, B7\n#F3A014, G6, Z11, B8\n#98503A, G7, Z18, E7\n#4B2B1C, G8, Z22, E8\n#E4B685, G9, Z9, E10\n#DA8C42, G10, Z15, B9\n#DAC898, G11, Z7, E12\n#FEC993, G12, Z13, E13\n#B2714B, G13, Z14, E17\n#B684C, G14, Z17, E14\n#F6F8E3, G15, Z3, E19\n#F2D8C1, G16, Z4, E20\n#79544E, G17, Z16, E22\n#FFE4D6, G18, Z1, DH5\n#DD7D41, G19, Z12, DH3\n#A5452F, G20, Z19, DH13\n#B38561, G21, Z24, Q8\n#FBFBFB, H1, A2, F1\n#FFFFFF, H2, A1, F2\n#B4B4B4, H3, B3, F3\n#878787, H4, B5, F4\n#464648, H5, B6, F5\n#2C2C2C, H6, B7, F6\n#010101, H7, B9, F7\n#E7D6DC, H8, A9, F8\n#EFEDEE, H9, A8, F10\n#ECEAEB, H10, A10, F9\n#CDCDCD, H11, B1, F11\n#FDF6EE, H12, A4, E18\n#F4EFD1, H13, A6, E23\n#CED7D4, H14, B2, F12\n#98A6A6, H15, B4, DH4\n#1B1213, H16, B8, DH11\n#FCFFF8, H18, A3, IC1\n#F2EEF5, H19, A5, IC11\n#96A09F, H20, B10, Q12\n#FBFBE6, H21, A11, G1\n#CACADA, H22, A12, G2\n#9B9C94, H23, B11, G11\n#BBC6B6, M1, Y1, YX11\n#909994, M2, Y2, YX12\n#697E80, M3, Y3, YX2\n#E0D4BC, M4, Y4, YX15\n#D0CBAE, M5, Y5, YX6\n#B0AA86, M6, Y6, YX1\n#B0A796, M7, Y7, YX13\n#AE8082, M8, Y8, YX14\n#A88764, M9, Y9, YX10\n#C6B2BB, M10, Y10, YX9\n#9D7693, M11, Y11, YX4\n#644B51, M12, Y12, YX5\n#C79266, M13, Y13, YX8\n#C37463, M14, Y14, YX3\n#747D7A, M15, Y15, YX7\n#F9F9F9, P1, M1, P1\n#B6DBAF, P3, M3, P4\n#FEAA23, P4, M4, P5\n#EFD9A0, P5, M5, P3\n#63CEA2, P6, M6, P8\n#E79273, P7, M7, P6\n#ECDB59, P8, M8, P7\n#DBD9DA, P9, M9, P13\n#DBC7EA, P10, M10, P18\n#F1E9D4, P11, M11, P9\n#E9EDEE, P12, M12, P12\n#ADCBF1, P13, M13, P17\n#337BAD, P14, M14, P22\n#668575, P15, M15, P23\n#FDC24E, P16, M16, P14\n#FDA42E, P17, M17, P19\n#FEBDA7, P18, M18, P11\n#FFDEE9, P19, M19, P10\n#FCBFD1, P20, M21, P15\n#E8BEC2, P21, M20, P20\n#DFAAA4, P22, M22, P16\n#A3656A, P23, M23, P21\n#F2A5E8, Q1, W3, W3\n#E9EC91, Q2, W4, W4\n#FFFF00, Q3, W1, W1\n#FFEBFA, Q4, W2, W2\n#76CEDE, Q5, W5, W5\n#D40E1F, R1, L1, T1\n#F13484, R2, L2, N1\n#FB852B, R3, L3, N2\n#F8ED33, R4, L4, N3\n#32C958, R5, L5, N4\n#1EBA93, R6, L6, T4\n#1D779C, R7, L7, T5\n#2960C8, R8, L8, T3\n#945AB1, R9, L9, T2\n#F8DA54, R10, L10, I2\n#FCECF7, R11, L11, T6\n#D8D4D3, R12, L12, T7\n#A3E7DC, R14, S1, S1\n#78CEE7, R15, S2, S2\n#3FCDCE, R16, S3, S3\n#4E8379, R17, S4, S5\n#7DCA9C, R18, S5, S4\n#C8E664, R19, S6, S11\n#E3CCBA, R20, S7, S6\n#A17140, R21, S8, S13\n#6B372C, R22, S9, S15\n#F6BB6F, R23, S10, S12\n#F3C6C0, R24, S11, S4\n#C76A62, R25, S12, S14\n#D093BC, R26, S13, S9\n#E52AE4, R27, S14, S8\n#9F85CF, R28, S15, S10\n#FCFDFF, T1, L14, L6\n#FDB583, Y2, N2, Y2\n#D8FCA4, Y3, N3, Y3\n#91DAFB, Y4, N4, Y4\n#E987EA, Y5, N5, Y5\n#DAABB3, ZG1, GB1, ZG1\n#D6AA87, ZG2, GB2, ZG2\n#C1BD8D, ZG3, GB3, ZG3\n#96B69F, ZG4, GB4, ZG4\n#849DC6, ZG5, GB5, ZG5\n#94BFE2, ZG6, GB6, ZG6\n#E2A9D2, ZG7, GB7, ZG7\n#AB91C0, ZG8, GB8, ZG8`;
+
+let BEAD_DB = [], grid = [], imgObj = null, activeHex = null, CELL = 28;
+const canvas = document.getElementById('mainCanvas'), ctx = canvas.getContext('2d');
+
+BEAD_DB = RAW_DATA.trim().split('\n').map(l => {
+    const p = l.split(',').map(s => s.trim());
+    return { hex: p[0], mard: p[1] };
+});
+
+function matchColor(hex) {
+    let r1 = parseInt(hex.slice(1,3), 16), g1 = parseInt(hex.slice(3,5), 16), b1 = parseInt(hex.slice(5,7), 16);
+    let min = Infinity, best = BEAD_DB[0];
+    BEAD_DB.forEach(b => {
+        let r2 = parseInt(b.hex.slice(1,3), 16), g2 = parseInt(b.hex.slice(3,5), 16), b2 = parseInt(b.hex.slice(5,7), 16);
+        let d = Math.sqrt(3*(r1-r2)**2 + 4*(g1-g2)**2 + 2*(b1-b2)**2);
+        if(d < min) { min = d; best = b; }
+    });
+    return best;
+}
+
+function buildGrid() {
+    if(!imgObj) return;
+    const res = parseInt(document.getElementById('resSlider').value);
+    document.getElementById('resVal').innerText = res;
+    const w = res, h = Math.round(res * (imgObj.height / imgObj.width));
+    const tC = document.createElement('canvas'); tC.width = w; tC.height = h;
+    const tCtx = tC.getContext('2d'); tCtx.drawImage(imgObj, 0, 0, w, h);
+    const d = tCtx.getImageData(0,0,w,h).data;
+    grid = [];
+    for(let y=0; y<h; y++) {
+        grid[y] = [];
+        for(let x=0; x<w; x++) {
+            const i = (y*w+x)*4;
+            const hex = "#" + [d[i],d[i+1],d[i+2]].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
+            grid[y][x] = { bead: matchColor(hex), done: false };
+        }
+    }
+    render();
+}
+
+function render() {
+    if(!grid.length) return;
+    const h = grid.length, w = grid[0].length;
+    canvas.width = w * CELL; canvas.height = h * CELL;
+    ctx.fillStyle = "#000"; ctx.fillRect(0,0,canvas.width,canvas.height);
+    grid.forEach((row, y) => { row.forEach((cell, x) => {
+        if(!activeHex || cell.bead.hex === activeHex) {
+            ctx.fillStyle = cell.bead.hex;
+            ctx.beginPath(); ctx.arc(x*CELL + CELL/2, y*CELL + CELL/2, CELL/2 - 1, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = "#fff"; ctx.font = `bold ${CELL/3}px Arial`; ctx.textAlign = "center";
+            ctx.fillText(cell.bead.mard, x*CELL + CELL/2, y*CELL + CELL/1.6);
+        }
+    }); });
+    updatePalette();
+}
+
+function updatePalette() {
+    const stats = {};
+    grid.flat().forEach(c => stats[c.bead.hex] = (stats[c.bead.hex]||0)+1);
+    const p = document.getElementById('palette'); p.innerHTML = '';
+    Object.keys(stats).sort().forEach(hex => {
+        const b = BEAD_DB.find(x => x.hex === hex);
+        const div = document.createElement('div'); div.className = 'color-item';
+        div.innerHTML = `<div class="swatch" style="background:${hex}"></div><b>${b.mard}</b> (${stats[hex]})`;
+        div.onclick = () => { activeHex = (activeHex===hex?null:hex); render(); };
+        p.appendChild(div);
+    });
+}
+
+function togglePalette() { document.getElementById('palette').classList.toggle('collapsed'); }
+function adjustCell(val) { CELL += val; render(); }
+
+document.getElementById('fileInput').onchange = (e) => {
+    const reader = new FileReader();
+    reader.onload = f => { imgObj = new Image(); imgObj.onload = buildGrid; imgObj.src = f.target.result; };
+    reader.readAsDataURL(e.target.files[0]);
+};
+document.getElementById('resSlider').oninput = buildGrid;
+
+document.getElementById('lockBtn').onclick = () => {
+    const overlay = document.createElement('div');
+    overlay.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.8);z-index:10000;color:white;display:flex;justify-content:center;align-items:center;flex-direction:column;";
+    overlay.innerHTML = "<h2>锁定中</h2><p>长按 3 秒解锁</p >";
+    document.body.appendChild(overlay);
+    let t;
+    overlay.ontouchstart = () => t = setTimeout(() => overlay.remove(), 3000);
+    overlay.ontouchend = () => clearTimeout(t);
+};
+</script>
+</body>
+</html>
